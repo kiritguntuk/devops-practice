@@ -1,0 +1,73 @@
+# The name that appears in the Actions tab on GitHub
+name: CI/CD Pipeline
+
+# WHEN to run this workflow
+on:
+  push:
+    branches: [main]        # runs when you push to main
+  pull_request:
+    branches: [main]        # also runs on PRs targeting main, so you catch bugs before merging
+
+# WHAT to run
+jobs:
+
+  # ---------------------------------------------------------------------------
+  # JOB 1: Test
+  # Run this first. If tests fail, we stop here and never build or push anything.
+  # ---------------------------------------------------------------------------
+  test:
+    runs-on: ubuntu-latest  # GitHub spins up a fresh Ubuntu VM for this job
+
+    steps:
+      # Step 1: Pull your code into the VM
+      # Without this, the VM has no idea what your repo contains
+      - name: Check out code
+        uses: actions/checkout@v3
+
+      # Step 2: Install Node.js on the VM
+      # The VM is blank — it has nothing installed by default
+      - name: Set up Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+
+      # Step 3: Install your dependencies (reads package.json)
+      - name: Install dependencies
+        run: npm install
+
+      # Step 4: Run your tests
+      # If this exits with a non-zero code, the job fails and nothing below runs
+      - name: Run tests
+        run: npm test
+
+  # ---------------------------------------------------------------------------
+  # JOB 2: Build and push Docker image
+  # Only runs if the test job above passed.
+  # Only runs on pushes to main (not on pull requests — PRs only test).
+  # ---------------------------------------------------------------------------
+  build-and-push:
+    runs-on: ubuntu-latest
+    needs: test                          # waits for the test job to finish and pass
+    if: github.event_name == 'push'      # skips this job on pull requests
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v3
+
+      # Step: Log in to Docker Hub using secrets you store in GitHub
+      # Never put your real password in this file — use secrets (see setup below)
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v2
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}  # set in GitHub → Settings → Secrets
+          password: ${{ secrets.DOCKER_PASSWORD }}  # use a Docker Hub access token, not your real password
+
+      # Step: Build the Docker image and push it in one command
+      # tags: what to call the image on Docker Hub
+      # push: true means don't just build locally, actually push it
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v4
+        with:
+          context: .                                                     # use current directory (where Dockerfile is)
+          push: true
+          tags: ${{ secrets.DOCKER_USERNAME }}/devops-practice:latest   # e.g. yourname/devops-practice:latest
